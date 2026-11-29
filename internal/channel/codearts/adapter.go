@@ -54,7 +54,16 @@ func (a *Adapter) Models(ctx context.Context) ([]channel.ModelInfo, error) {
 	}
 	out := make([]channel.ModelInfo, 0, len(infos))
 	for _, m := range infos {
-		out = append(out, channel.ModelInfo{ID: m.ID, CostKnown: false})
+		// 上游 /v1/model/builtin 会给出 name/contextWindow/maxTokens/desc，
+		// 之前只取了 ID，导致面板模型页这几列是空的。
+		out = append(out, channel.ModelInfo{
+			ID:            m.ID,
+			CostKnown:     false,
+			Name:          m.Name,
+			Description:   m.Desc,
+			ContextWindow: m.ContextWindow,
+			MaxTokens:     m.MaxTokens,
+		})
 	}
 	return out, nil
 }

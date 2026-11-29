@@ -49,6 +49,12 @@ type ModelInfo struct {
 	UnitCost float64
 	// CostKnown 区分「成本为 0」与「成本未知」。
 	CostKnown bool
+
+	// 以下是"平台能告诉我们的事实"，面板展示用；取不到就留零值，不猜。
+	Name          string
+	Description   string
+	ContextWindow int64
+	MaxTokens     int64
 }
 
 // Account 参与统一调度的账号最小视图。

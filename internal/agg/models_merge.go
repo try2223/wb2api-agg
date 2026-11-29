@@ -189,16 +189,32 @@ func mergePanelModels(body []byte, reg *channel.Registry, ctx context.Context) (
 				continue
 			}
 			seen[id] = true
-			list = append(list, map[string]any{
+			name := mi.Name
+			if name == "" {
+				name = mi.ID
+			}
+			desc := mi.Description
+			if desc == "" {
+				desc = "由 " + string(k) + " 平台提供（经聚合网关接入）"
+			}
+			item := map[string]any{
 				"id":                 id,
-				"name":               mi.ID,
+				"name":               name,
 				"realm":              string(k),
 				"platform":           string(k),
 				"supported_efforts":  []any{},
-				"supports_reasoning": true,
+				"supports_reasoning": true, // 实测码道响应里有 reasoning_content 帧
 				"credits":            0,
-				"description":        "由 " + string(k) + " 平台提供（经聚合网关接入）",
-			})
+				"description":        desc,
+			}
+			// 上游给的上下文/输出上限，有就填（面板的 context_length 列）
+			if mi.ContextWindow > 0 {
+				item["context_length"] = mi.ContextWindow
+			}
+			if mi.MaxTokens > 0 {
+				item["max_output_tokens"] = mi.MaxTokens
+			}
+			list = append(list, item)
 			added++
 		}
 	}
