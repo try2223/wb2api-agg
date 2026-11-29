@@ -214,9 +214,9 @@ func (m *Mux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		m.Next.ServeHTTP(w, r)
 		return
 	}
-	content := collectSSEText(buf.String())
-	if content == "" {
-		writeJSONError(w, http.StatusBadGateway, "empty_response", "上游没有返回任何文本")
+	reply := foldSSE(buf.String())
+	if reply.Content == "" && len(reply.ToolCalls) == 0 {
+		writeJSONError(w, http.StatusBadGateway, "empty_response", "上游没有返回任何文本或工具调用")
 		return
 	}
 	ev.Status, ev.OK, ev.Outcome = http.StatusOK, true, "sync"
@@ -229,13 +229,21 @@ func (m *Mux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	m.logEvent(ev)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
+	msg := map[string]any{"role": "assistant", "content": reply.Content}
+	if len(reply.ToolCalls) > 0 {
+		msg["tool_calls"] = reply.ToolCalls
+	}
+	finish := reply.Finish
+	if finish == "" {
+		finish = "stop"
+	}
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"object": "chat.completion",
 		"model":  req.Model,
 		"choices": []any{map[string]any{
 			"index":         0,
-			"message":       map[string]any{"role": "assistant", "content": content},
-			"finish_reason": "stop",
+			"message":       msg,
+			"finish_reason": finish,
 		}},
 	})
 }
