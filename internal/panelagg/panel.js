@@ -37,58 +37,233 @@
     sec.hidden = true;
 
     var head = el('div', 'view-head');
-    var h2 = el('h2', null, '平台账号');
-    head.appendChild(h2);
-    var link = el('a', 'btn', '登录 / 管理码道');
-    link.href = '/panel/agg/';
-    link.target = '_blank';
-    link.style.marginLeft = 'auto';
-    head.appendChild(link);
+    head.appendChild(el('h2', null, '平台账号'));
     sec.appendChild(head);
 
-    var note = el('p', 'hint', 'WorkBuddy 账号在上面的「账号池」里；这里是本网关新增的平台（码道）。数据来自 /panel/agg/api/overview。');
-    sec.appendChild(note);
+    sec.appendChild(el('p', 'hint',
+      '这里的账号与 WorkBuddy 共用一套调度：谁先到期先用谁。新增平台在下面「添加账号」里登录，不需要另开页面。'));
 
+    // 顶部统计
+    var stats = el('div', 'stats');
+    stats.id = 'aggStats';
+    sec.appendChild(stats);
+
+    // 账号表
     var box = el('div');
     box.id = 'aggPlatformBox';
     sec.appendChild(box);
 
+    // 添加账号（码道）：折叠区，避免把页面撑长
+    var det = document.createElement('details');
+    det.style.marginTop = '18px';
+    var sum = document.createElement('summary');
+    sum.textContent = '添加 / 重新登录码道账号';
+    sum.style.cursor = 'pointer';
+    sum.style.fontWeight = '600';
+    det.appendChild(sum);
+
+    var lg = el('div');
+    lg.id = 'aggLoginBox';
+    lg.style.marginTop = '10px';
+    lg.appendChild(el('p', 'hint',
+      '① 点「生成授权链接」→ ② 浏览器打开、用华为云账号授权 → ③ 把跳转后打不开的那条地址整条粘回来 → ④ 完成登录。'));
+
+    var btnRow = el('div');
+    btnRow.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin:8px 0';
+    var bGen = el('button', 'btn', '① 生成授权链接');
+    bGen.id = 'aggGenLink';
+    var bCopy = el('button', 'btn ghost', '复制链接');
+    bCopy.id = 'aggCopyLink';
+    bCopy.style.display = 'none';
+    btnRow.appendChild(bGen);
+    btnRow.appendChild(bCopy);
+    lg.appendChild(btnRow);
+
+    var urlBox = el('textarea');
+    urlBox.id = 'aggLoginURL';
+    urlBox.readOnly = true;
+    urlBox.rows = 3;
+    urlBox.style.cssText = 'width:100%;font-size:11.5px;display:none;margin-bottom:8px';
+    lg.appendChild(urlBox);
+
+    var cb = el('input');
+    cb.id = 'aggCallback';
+    cb.placeholder = '③ 粘贴回调地址（形如 http://127.0.0.1:18234/oauth/callback?code=...）';
+    cb.style.cssText = 'width:100%;margin-bottom:8px';
+    lg.appendChild(cb);
+
+    var bDone = el('button', 'btn', '④ 完成登录');
+    bDone.id = 'aggLoginDone';
+    lg.appendChild(bDone);
+
+    var msg = el('div', 'hint');
+    msg.id = 'aggLoginMsg';
+    msg.style.marginTop = '8px';
+    lg.appendChild(msg);
+
+    det.appendChild(lg);
+    sec.appendChild(det);
+
+    // 码道模型（折叠）
+    var det2 = document.createElement('details');
+    det2.style.marginTop = '14px';
+    var sum2 = document.createElement('summary');
+    sum2.textContent = '码道可用模型';
+    sum2.style.cursor = 'pointer';
+    sum2.style.fontWeight = '600';
+    det2.appendChild(sum2);
+    var mbox = el('div');
+    mbox.id = 'aggModelsBox';
+    mbox.className = 'hint';
+    mbox.textContent = '展开后加载…';
+    mbox.style.marginTop = '8px';
+    det2.appendChild(mbox);
+    det2.addEventListener('toggle', function () {
+      if (det2.open) loadModels();
+    });
+    sec.appendChild(det2);
+
+    // 账号操作
     var h3a = el('h2', null, '账号操作');
     h3a.style.marginTop = '18px';
     sec.appendChild(h3a);
     var opsBox = el('div');
     opsBox.id = 'aggAcctOps';
     opsBox.className = 'hint';
-    opsBox.textContent = '加载中…';
     sec.appendChild(opsBox);
 
+    // 签到状态
     var h3s = el('h2', null, '签到状态');
     h3s.style.marginTop = '18px';
     sec.appendChild(h3s);
     var sbox = el('div');
     sbox.id = 'aggSigninBox';
     sbox.className = 'hint';
-    sbox.textContent = '加载中…';
     sec.appendChild(sbox);
 
+    // 积分
     var h3c = el('h2', null, '积分构成 / 余额趋势');
     h3c.style.marginTop = '18px';
     sec.appendChild(h3c);
     var cbox = el('div');
     cbox.id = 'aggCreditBox';
     cbox.className = 'hint';
-    cbox.textContent = '加载中…';
     sec.appendChild(cbox);
 
+    // 最近请求
     var h3 = el('h2', null, '最近请求');
     h3.style.marginTop = '18px';
     sec.appendChild(h3);
     var reqBox = el('div');
     reqBox.id = 'aggReqBox';
     reqBox.className = 'hint';
-    reqBox.textContent = '加载中…';
     sec.appendChild(reqBox);
+
     return sec;
+  }
+
+  // ---- 顶部统计 ----
+  function renderStats(data) {
+    var box = document.getElementById('aggStats');
+    if (!box) return;
+    box.innerHTML = '';
+    var ca = (data.codearts || [])[0] || {};
+    var cards = [
+      ['账号数', (data.codearts || []).length],
+      ['可用', (data.codearts || []).filter(function (a) { return a.state === 'ok'; }).length],
+      ['剩余积分', Math.round(ca.credits || 0)],
+      ['总额度', Math.round(ca.credits_total || 0)]
+    ];
+    cards.forEach(function (c) {
+      var d = el('div', 'stat');
+      d.appendChild(el('div', 'v', String(c[1])));
+      d.appendChild(el('div', 'k', c[0]));
+      box.appendChild(d);
+    });
+  }
+
+  // ---- 添加账号（登录流程） ----
+  var pendingTicket = '';
+
+  function loginFlow() {
+    var gen = document.getElementById('aggGenLink');
+    var copy = document.getElementById('aggCopyLink');
+    var urlBox = document.getElementById('aggLoginURL');
+    var done = document.getElementById('aggLoginDone');
+    var msg = document.getElementById('aggLoginMsg');
+    if (!gen || gen.dataset.bound === '1') return;
+    gen.dataset.bound = '1';
+
+    gen.onclick = function () {
+      gen.disabled = true;
+      msg.textContent = '正在生成…';
+      api('/panel/agg/api/codearts/login', { method: 'POST' }).then(function (j) {
+        if (j.error) throw new Error(j.error.message || j.error.code);
+        pendingTicket = j.ticket || '';
+        urlBox.value = j.login_url || '';
+        urlBox.style.display = 'block';
+        copy.style.display = 'inline-block';
+        msg.textContent = '链接已生成：浏览器打开它完成授权，然后把跳转后的地址粘贴到下面。';
+      }).catch(function (e) {
+        msg.textContent = '生成失败：' + e.message;
+      }).then(function () { gen.disabled = false; });
+    };
+
+    copy.onclick = function () {
+      urlBox.select();
+      try { document.execCommand('copy'); msg.textContent = '链接已复制'; } catch (e) { msg.textContent = '复制失败，请手动选择'; }
+    };
+
+    done.onclick = function () {
+      var cbv = document.getElementById('aggCallback').value.trim();
+      if (!pendingTicket) { msg.textContent = '请先生成授权链接'; return; }
+      if (!cbv) { msg.textContent = '请粘贴回调地址'; return; }
+      done.disabled = true;
+      msg.textContent = '正在换取凭据…';
+      api('/panel/agg/api/codearts/complete', {
+        method: 'POST',
+        body: JSON.stringify({ ticket: pendingTicket, callback_url: cbv })
+      }).then(function (j) {
+        if (j.error) throw new Error(j.error.message || j.error.code);
+        msg.textContent = '登录成功：' + (j.user_name || j.user_id || '');
+        pendingTicket = '';
+        document.getElementById('aggCallback').value = '';
+        urlBox.style.display = 'none';
+        copy.style.display = 'none';
+        show(); // 重新拉一遍数据
+      }).catch(function (e) {
+        msg.textContent = '登录失败：' + e.message;
+      }).then(function () { done.disabled = false; });
+    };
+  }
+
+  // ---- 码道模型列表 ----
+  function loadModels() {
+    var box = document.getElementById('aggModelsBox');
+    if (!box || box.dataset.loaded === '1') return;
+    box.textContent = '加载中…';
+    api('/panel/agg/api/codearts/models').then(function (j) {
+      if (j.error) throw new Error(j.error.message || j.error.code);
+      var ms = j.models || [];
+      box.textContent = '';
+      box.className = '';
+      var t = el('table', 'table');
+      var th = el('thead'); var tr = el('tr');
+      ['模型', '上下文', '输出上限'].forEach(function (x) { tr.appendChild(el('th', null, x)); });
+      th.appendChild(tr); t.appendChild(th);
+      var tb = el('tbody');
+      ms.forEach(function (m) {
+        var r = el('tr');
+        r.appendChild(el('td', null, m.id || ''));
+        r.appendChild(el('td', null, m.context_window ? Math.round(m.context_window / 1024) + 'K' : '-'));
+        r.appendChild(el('td', null, m.max_tokens ? Math.round(m.max_tokens / 1024) + 'K' : '-'));
+        tb.appendChild(r);
+      });
+      t.appendChild(tb); box.appendChild(t);
+      box.dataset.loaded = '1';
+    }).catch(function (e) {
+      box.textContent = '加载失败：' + e.message;
+    });
   }
 
   function render(data) {
@@ -342,7 +517,8 @@
       api('/panel/agg/api/overview'),
       api('/panel/agg/api/credits/history?hours=72&platform=codearts')
     ]).then(function (r) { renderCredits(r[0], r[1]); }).catch(function () {});
-    api('/panel/agg/api/overview').then(render).catch(function (e) {
+    loginFlow();
+    api('/panel/agg/api/overview').then(function (d) { renderStats(d); render(d); }).catch(function (e) {
       var box = document.getElementById('aggPlatformBox');
       if (box) box.textContent = '读取失败：' + e.message + '（可能没填 api_key）';
     });
