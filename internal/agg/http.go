@@ -216,7 +216,12 @@ func (m *Mux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	reply := foldSSE(buf.String())
 	if reply.Content == "" && len(reply.ToolCalls) == 0 {
-		writeJSONError(w, http.StatusBadGateway, "empty_response", "上游没有返回任何文本或工具调用")
+		head := buf.String()
+		if len(head) > 160 {
+			head = head[:160]
+		}
+		writeJSONError(w, http.StatusBadGateway, "empty_response",
+			"上游没有返回文本或工具调用（收到 %d 字节，开头：%q）", buf.Len(), head)
 		return
 	}
 	ev.Status, ev.OK, ev.Outcome = http.StatusOK, true, "sync"
