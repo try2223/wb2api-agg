@@ -279,7 +279,7 @@
     var table = el('table', 'table');
     var thead = el('thead');
     var tr = el('tr');
-    ['平台', '账号', '用户', 'STS 到期', '状态', '更新时间'].forEach(function (t) {
+    ['用户', '状态', '积分', 'STS 到期', '账号'].forEach(function (t) {
       tr.appendChild(el('th', null, t));
     });
     thead.appendChild(tr);
@@ -289,27 +289,34 @@
     var rows = 0;
     (data.codearts || []).forEach(function (a) {
       var r = el('tr');
-      r.appendChild(el('td', null, '码道'));
-      var c1 = el('td'); c1.appendChild(el('code', null, a.id)); r.appendChild(c1);
       r.appendChild(el('td', null, a.user || '-'));
-      r.appendChild(el('td', null, a.sts_expires || '-'));
       var st = el('td');
       var cls = a.state === 'ok' ? 'ok' : (a.state === 'need_login' || a.state === 'need_relogin') ? 'warn' : 'bad';
       var label = ({ ok: '正常', need_login: '待登录', need_relogin: '需重新登录', unreadable: '记录损坏' })[a.state] || a.state;
       st.className = cls;
       st.textContent = label;
       r.appendChild(st);
-      r.appendChild(el('td', null, a.updated_at || '-'));
+      var cred = el('td', null, (a.credits != null ? Math.round(a.credits) : '-') +
+        (a.credits_total ? ' / ' + Math.round(a.credits_total) : ''));
+      cred.style.whiteSpace = 'nowrap';
+      r.appendChild(cred);
+      var exp = el('td', null, (a.sts_expires || '-').replace('T', ' ').slice(0, 16));
+      exp.style.whiteSpace = 'nowrap';
+      r.appendChild(exp);
+      var id = el('td', null, String(a.id || '').replace('codearts:', '').slice(0, 8) + '…');
+      id.title = a.id || '';
+      id.style.cssText = 'font-family:ui-monospace,monospace;font-size:11.5px;white-space:nowrap';
+      r.appendChild(id);
       tbody.appendChild(r);
       rows++;
     });
 
     if (!rows) {
-      var r = el('tr');
-      var td = el('td', 'hint', '还没有码道账号 —— 点右上角「登录 / 管理码道」');
-      td.colSpan = 6;
-      r.appendChild(td);
-      tbody.appendChild(r);
+      var r0 = el('tr');
+      var td0 = el('td', 'hint', '还没有码道账号 —— 展开下面「添加 / 重新登录码道账号」登录一个');
+      td0.colSpan = 5;
+      r0.appendChild(td0);
+      tbody.appendChild(r0);
     }
     table.appendChild(tbody);
     box.appendChild(table);
@@ -429,7 +436,7 @@
       r.appendChild(el('td', null, (j.finished_at || '-').replace('T', ' ')));
       r.appendChild(el('td', 'hint', j.summary || ''));
       tb.appendChild(r);
-      if (j.log_tail) {
+      if (j.log_tail && !j.ok) {
         var tr2 = el('tr');
         var td2 = el('td');
         td2.colSpan = 4;
