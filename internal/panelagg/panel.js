@@ -440,4 +440,42 @@
 
   // 面板切到「模型与档位」时表格才建出来，这里挂一个轻量轮询（1 秒一次，开销可忽略）
   setInterval(watchModelTable, 1000);
+
+  // ---- 账号池：扩展平台的行不该出现「签到 / 任务」按钮 ----
+  // 这两个动作走上游 /panel/api/accounts/{uid}/...，码道账号会被网关回
+  // 400 not_supported_for_platform（签到归 L0NE 脚本）。按钮留着只会误导，
+  // 这里按行把按钮隐藏（DOM 层，不动上游文件）。
+  function hidePlatformOnlyActions() {
+    var view = document.getElementById('view-accounts');
+    if (!view) return;
+    var rows = view.querySelectorAll('table tbody tr');
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      if (r.dataset.minisAct === '1') continue;
+      var t = (r.innerText || '');
+      if (t.indexOf('codearts:') < 0 && t.indexOf('码道') < 0) continue;
+      var btns = r.querySelectorAll('button[data-a="checkin"], button[data-a="tasks"]');
+      for (var j = 0; j < btns.length; j++) {
+        btns[j].style.display = 'none';
+        btns[j].title = '码道签到由 L0NE 脚本负责，网关不参与';
+      }
+      r.dataset.minisAct = '1';
+    }
+  }
+
+  function watchAccountRows() {
+    var view = document.getElementById('view-accounts');
+    if (!view || view.dataset.minisWatch === '1') return;
+    view.dataset.minisWatch = '1';
+    var timer = null;
+    var mo = new MutationObserver(function () {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(hidePlatformOnlyActions, 150);
+    });
+    mo.observe(view, { childList: true, subtree: true });
+    hidePlatformOnlyActions();
+  }
+
+  setInterval(watchAccountRows, 1500);
+
 })();
