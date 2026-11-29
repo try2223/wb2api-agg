@@ -82,9 +82,15 @@ func (a *Adapter) Chat(ctx context.Context, accountID, model string, body []byte
 	}
 
 	var req struct {
-		Messages  []ChatMessage `json:"messages"`
-		ChatID    string        `json:"chat_id"`
-		SessionID string        `json:"session_id"`
+		Messages        []ChatMessage    `json:"messages"`
+		ChatID          string           `json:"chat_id"`
+		SessionID       string           `json:"session_id"`
+		Tools           []map[string]any `json:"tools"`
+		ToolChoice      any              `json:"tool_choice"`
+		Temperature     *float64         `json:"temperature"`
+		TopP            *float64         `json:"top_p"`
+		MaxTokens       *int             `json:"max_tokens"`
+		ReasoningEffort string           `json:"reasoning_effort"`
 	}
 	if len(body) > 0 {
 		if err := json.Unmarshal(body, &req); err != nil {
@@ -106,7 +112,15 @@ func (a *Adapter) Chat(ctx context.Context, accountID, model string, body []byte
 		// 让中间件把它记成 model_eff，请求日志能看到真实调用的是哪个
 		channel.ReportUsage(ctx, channel.Usage{Model: model})
 	}
-	rc, err := a.client.ChatStream(ctx, req.ChatID, req.Messages, "", cred, acct.UserName, model, false)
+	opts := ChatOptions{
+		Tools:           req.Tools,
+		ToolChoice:      req.ToolChoice,
+		Temperature:     req.Temperature,
+		TopP:            req.TopP,
+		MaxTokens:       req.MaxTokens,
+		ReasoningEffort: req.ReasoningEffort,
+	}
+	rc, err := a.client.ChatStreamWithOptions(ctx, req.ChatID, req.Messages, "", cred, acct.UserName, model, opts, false)
 	if err != nil {
 		return err
 	}
