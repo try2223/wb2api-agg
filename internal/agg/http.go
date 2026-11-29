@@ -126,7 +126,8 @@ func (m *Mux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// 裸名（不含 cn:/global: 这类 realm 前缀）自动跨平台选路
 	autoRouted := false
 	if !target.Explicit && !strings.HasPrefix(req.Model, "cn:") && !strings.HasPrefix(req.Model, "global:") {
-		if k, mdl, ok := m.autoPick(r.Context(), r, req.Model); ok {
+		if k, mdl, ok, multi := m.autoPick(r.Context(), r, req.Model); ok {
+			autoMulti = multi
 			if k == "" || k == channel.KindWorkBuddy {
 				// 默认通道（WorkBuddy）：只把模型名改写成它自己的标准 id，
 				// 请求仍原样透传（大小写写错上游会 400，改写后不会）。
@@ -178,7 +179,7 @@ func (m *Mux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		flusher, _ := w.(http.Flusher)
 		fw := &flushWriter{w: w, f: flusher}
 		chatErr := adapter.Chat(r.Context(), "", target.Model, body, fw)
-		if chatErr != nil && autoRouted && fw.n == 0 {
+		if chatErr != nil && autoRouted && autoMulti && fw.n == 0 {
 			// 一个字都没写出去 → 头未提交，回退给 WorkBuddy 原路重试
 			for _, h := range []string{"Content-Type", "Cache-Control", "X-Accel-Buffering"} {
 				w.Header().Del(h)
@@ -208,7 +209,7 @@ func (m *Mux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var buf bytes.Buffer
-	if err := adapter.Chat(r.Context(), "", target.Model, body, &buf); err != nil && autoRouted {
+	if err := adapter.Chat(r.Context(), "", target.Model, body, &buf); err != nil && autoRouted && autoMulti {
 		// 自动选路失败 → 静默回退（客户端只看到 WorkBuddy 的结果）
 		restore()
 		m.Next.ServeHTTP(w, r)

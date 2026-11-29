@@ -8,6 +8,8 @@
 package codearts
 
 import (
+	"sync"
+	"time"
 	"context"
 	"encoding/json"
 	"io"
@@ -120,7 +122,15 @@ func (a *Adapter) Chat(ctx context.Context, accountID, model string, body []byte
 		MaxTokens:       req.MaxTokens,
 		ReasoningEffort: req.ReasoningEffort,
 	}
+	release := acquireSlot(acct.UserName)
+	defer release()
+
 	rc, err := a.client.ChatStreamWithOptions(ctx, req.ChatID, req.Messages, "", cred, acct.UserName, model, opts, false)
+	if isSessionCapErr(err) {
+		// 上游并发会话上限：等一会儿再试一次（客户端不该看到这种内部配额错误）
+		time.Sleep(1200 * time.Millisecond)
+		rc, err = a.client.ChatStreamWithOptions(ctx, req.ChatID, req.Messages, "", cred, acct.UserName, model, opts, false)
+	}
 	if err != nil {
 		return err
 	}
@@ -146,4 +156,28 @@ func resolveModel(model string) string {
 		return v
 	}
 	return model
+}
+
+// 上游按账号限制「并发会话数」（实测 3 个），超了直接 400 TM.00001041。
+// 网关侧主动降到 2，并在撞上限时短暂等待后重试一次 —— 否则客户端会看到
+// 一句毫无上下文的 "并发会话数已达上限"。
+var (
+	semMu sync.Mutex
+	sems  = map[string]chan struct{}{}
+)
+
+func acquireSlot(user string) func() {
+	semMu.Lock()
+	ch, ok := sems[user]
+	if !ok {
+		ch = make(chan struct{}, 2)
+		sems[user] = ch
+	}
+	semMu.Unlock()
+	ch <- struct{}{}
+	return func() { <-ch }
+}
+
+func isSessionCapErr(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "TM.00001041")
 }

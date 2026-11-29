@@ -164,16 +164,18 @@ func (m *Mux) captureNext(r *http.Request, method, path string) []byte {
 }
 
 // autoPick 决定裸模型名走哪个平台；kind 为空表示交回 WorkBuddy。
-func (m *Mux) autoPick(ctx context.Context, r *http.Request, model string) (channel.Kind, string, bool) {
+func (m *Mux) autoPick(ctx context.Context, r *http.Request, model string) (channel.Kind, string, bool, bool) {
 	key, matchable := router.Normalize(model)
 	if !matchable || key == "" {
-		return "", "", false
+		return "", "", false, false
 	}
 	st := m.loadStats(ctx, r)
 	owners := st.names[key]
 	if len(owners) == 0 {
-		return "", "", false
+		return "", "", false, false
 	}
+	// 多个平台都列出这个模型时，失败回退才有意义（回退到另一个真能服务的平台）。
+	multi := len(owners) > 1
 
 	type cand struct {
 		kind  channel.Kind
@@ -216,7 +218,7 @@ func (m *Mux) autoPick(ctx context.Context, r *http.Request, model string) (chan
 		}
 		// 选中 WorkBuddy 时 kind 返回空（默认通道），但模型 id 一并返回：
 		// 客户端写的大小写未必与上游一致，Mux 会用它把 model 改写成标准 id。
-		return c.kind, c.model, true
+		return c.kind, c.model, true, multi
 	}
-	return "", "", false
+	return "", "", false, false
 }
