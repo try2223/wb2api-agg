@@ -138,6 +138,7 @@
   function renderRequests(d) {
     var box = document.getElementById('aggReqBox');
     if (!box) return;
+    box.textContent = ''; // 清掉 "加载中…"，否则会和表格叠在一起
     var evs = (d && d.events) || [];
     if (!evs.length) {
       box.className = 'hint';
