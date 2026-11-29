@@ -478,4 +478,22 @@
 
   setInterval(watchAccountRows, 1500);
 
+  // ---- 模型限流页：标注「只覆盖 WorkBuddy」 ----
+  // 上游那套限流是"按上游额度推算"的 WorkBuddy 专用口径（CN/global 每账号每模型
+  // 24h 滚动），码道的积分额度是另一套账，没有对应物。不标注会让人以为码道被限流了。
+  function annotateModelLimits() {
+    var view = document.getElementById('view-modellimits');
+    if (!view || view.dataset.minisNote === '1') return;
+    var box = document.createElement('div');
+    box.className = 'hint';
+    box.style.margin = '0 0 10px';
+    box.textContent = '注：本页只覆盖 WorkBuddy（按上游额度推算）。码道走积分包口径，'
+      + '额度看「账号池」或「平台账号」页，不在这套限流模型里。';
+    view.insertBefore(box, view.firstChild);
+    view.dataset.minisNote = '1';
+  }
+
+  setInterval(annotateModelLimits, 1500);
+
+
 })();
