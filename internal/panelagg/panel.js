@@ -12,11 +12,16 @@
     try { return localStorage.getItem(LS_KEY) || ''; } catch (e) { return ''; }
   }
 
-  function api(path) {
+  function api(path, opts) {
     var h = {};
     var k = key();
     if (k) h['Authorization'] = 'Bearer ' + k;
-    return fetch(path, { headers: h }).then(function (r) {
+    var init = { headers: h };
+    if (opts) {
+      if (opts.method) init.method = opts.method;
+      if (opts.body) { init.body = opts.body; h['Content-Type'] = 'application/json'; }
+    }
+    return fetch(path, init).then(function (r) {
       return r.json().then(function (j) {
         if (!r.ok) throw new Error((j.error && j.error.message) || ('HTTP ' + r.status));
         return j;
