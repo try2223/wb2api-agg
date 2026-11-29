@@ -68,7 +68,27 @@ func (m *Mux) handleExtAccountAction(w http.ResponseWriter, r *http.Request, st 
 			"credits_period": period, "credits_breakdown": rec.CreditsBreakdown,
 		})
 		return true
-	case "checkin", "tasks", "revive", "disable", "delete", "probe_ban":
+	case "disable", "enable":
+		var rec creds.CodeArtsRecord
+		if err := st.Load(creds.PlatformCodeArts, acctID, &rec); err != nil {
+			writeJSONError(w, http.StatusNotFound, "account_not_found", "码道账号 %s 不存在", acctID)
+			return true
+		}
+		rec.Disabled = action == "disable"
+		if err := st.Save(creds.PlatformCodeArts, acctID, &rec); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "save_failed", err.Error())
+			return true
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "disabled": rec.Disabled})
+		return true
+	case "delete":
+		if err := st.Delete(creds.PlatformCodeArts, acctID); err != nil {
+			writeJSONError(w, http.StatusNotFound, "account_not_found", "码道账号 %s 不存在或删除失败", acctID)
+			return true
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return true
+	case "checkin", "tasks", "revive", "pause", "remark", "probe_ban":
 		writeJSONError(w, http.StatusBadRequest, "not_supported_for_platform",
 			"码道账号不支持该操作（%s）：签到/任务由 L0NE 脚本负责，网关只做消费与积分查询", action)
 		return true

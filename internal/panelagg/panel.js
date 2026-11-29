@@ -454,10 +454,10 @@
       if (r.dataset.minisAct === '1') continue;
       var t = (r.innerText || '');
       if (t.indexOf('codearts:') < 0 && t.indexOf('码道') < 0) continue;
-      var btns = r.querySelectorAll('button[data-a="checkin"], button[data-a="tasks"]');
+      var btns = r.querySelectorAll('button[data-a="checkin"], button[data-a="tasks"], button[data-a="pause"], button[data-a="remark"], button[data-a="probe_ban"], button[data-a="revive"]');
       for (var j = 0; j < btns.length; j++) {
         btns[j].style.display = 'none';
-        btns[j].title = '码道签到由 L0NE 脚本负责，网关不参与';
+        btns[j].title = '该操作不适用于扩展平台（签到归 L0NE 脚本）';
       }
       r.dataset.minisAct = '1';
     }
