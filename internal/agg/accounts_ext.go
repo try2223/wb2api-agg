@@ -76,7 +76,7 @@ func (m *Mux) handleExtAccountAction(w http.ResponseWriter, r *http.Request, st 
 		}
 		rec.Disabled = action == "disable"
 		if err := st.Save(creds.PlatformCodeArts, acctID, &rec); err != nil {
-			writeJSONError(w, http.StatusInternalServerError, "save_failed", err.Error())
+			writeJSONError(w, http.StatusInternalServerError, "save_failed", "%s", err.Error())
 			return true
 		}
 		writeJSONOK(w, map[string]any{"ok": true, "disabled": rec.Disabled})
