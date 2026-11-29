@@ -8,6 +8,8 @@
 package codearts
 
 import (
+	"encoding/hex"
+	"crypto/sha1"
 	"fmt"
 	"sync"
 	"time"
@@ -101,6 +103,11 @@ func (a *Adapter) Chat(ctx context.Context, accountID, model string, body []byte
 		}
 	}
 
+	// 没有 chat_id 就派一个稳定 id，避免每次都新建上游会话（见 deriveChatID）
+	if strings.TrimSpace(req.ChatID) == "" {
+		req.ChatID = deriveChatID(req.Messages)
+	}
+
 	// 把实际使用的账号上报给中间件，请求日志才能显示"平台 + 账号"
 	channel.ReportUsage(ctx, channel.Usage{Account: acct.UserName})
 
@@ -188,4 +195,27 @@ func acquireSlot(user string) func() {
 
 func isSessionCapErr(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "TM.00001041")
+}
+
+// deriveChatID 给没有 chat_id 的请求派生一个稳定会话 id。
+//
+// 为什么必须这么做：码道按账号限制「并发会话数」（3 个），而每次不带 chat_id
+// 的请求都会在服务端新建一个会话。网关如果原样透传空 id，一个客户端连发几次
+// 就会把 3 个名额吃满，之后所有请求都 400 TM.00001041。
+//
+// 用「会话首条 user 文本」的哈希做 id：同一轮对话的多轮请求得到同一个 id，
+// 服务端复用同一会话，不会累积。
+func deriveChatID(msgs []ChatMessage) string {
+	for _, m := range msgs {
+		if m.Role != "user" {
+			continue
+		}
+		raw, err := json.Marshal(m.Content)
+		if err != nil {
+			break
+		}
+		sum := sha1.Sum(raw)
+		return "agg-" + hex.EncodeToString(sum[:8])
+	}
+	return "agg-default"
 }
