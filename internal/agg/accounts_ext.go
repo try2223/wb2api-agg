@@ -79,14 +79,14 @@ func (m *Mux) handleExtAccountAction(w http.ResponseWriter, r *http.Request, st 
 			writeJSONError(w, http.StatusInternalServerError, "save_failed", err.Error())
 			return true
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "disabled": rec.Disabled})
+		writeJSONOK(w, map[string]any{"ok": true, "disabled": rec.Disabled})
 		return true
 	case "delete":
 		if err := st.Delete(creds.PlatformCodeArts, acctID); err != nil {
 			writeJSONError(w, http.StatusNotFound, "account_not_found", "码道账号 %s 不存在或删除失败", acctID)
 			return true
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		writeJSONOK(w, map[string]any{"ok": true})
 		return true
 	case "checkin", "tasks", "revive", "pause", "remark", "probe_ban":
 		writeJSONError(w, http.StatusBadRequest, "not_supported_for_platform",
@@ -94,4 +94,11 @@ func (m *Mux) handleExtAccountAction(w http.ResponseWriter, r *http.Request, st 
 		return true
 	}
 	return false
+}
+
+// writeJSONOK 200 + JSON body（本包没有通用的 writeJSON，这里补一个最小的）。
+func writeJSONOK(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(v)
 }
