@@ -100,7 +100,12 @@ func (a *Adapter) Chat(ctx context.Context, accountID, model string, body []byte
 		SecretAccessKey: acct.SecretAccessKey,
 		SecurityToken:   acct.CloudDragonTok,
 	}
-	model = resolveModel(model)
+	if resolved := resolveModel(model); resolved != model {
+		Log("模型已下线，改写为现役 id：%s → %s", model, resolved)
+		model = resolved
+		// 让中间件把它记成 model_eff，请求日志能看到真实调用的是哪个
+		channel.ReportUsage(ctx, channel.Usage{Model: model})
+	}
 	rc, err := a.client.ChatStream(ctx, req.ChatID, req.Messages, "", cred, acct.UserName, model, false)
 	if err != nil {
 		return err
