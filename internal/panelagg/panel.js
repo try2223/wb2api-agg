@@ -417,38 +417,43 @@
   function renderSignin(d) {
     var box = document.getElementById('aggSigninBox');
     if (!box) return;
-    box.textContent = ''; // 清掉 "加载中…"，否则会和表格叠在一起
+    box.textContent = '';
     var jobs = (d && d.jobs) || [];
     if (!jobs.length) { box.textContent = '还没有签到记录'; return; }
     box.className = '';
     var t = el('table', 'table');
     var th = el('thead'); var tr = el('tr');
-    ['任务', '结果', '上次运行', '摘要'].forEach(function (x) { tr.appendChild(el('th', null, x)); });
+    ['任务', '结果', '上次运行'].forEach(function (x) { tr.appendChild(el('th', null, x)); });
     th.appendChild(tr); t.appendChild(th);
     var tb = el('tbody');
     var label = { wb: 'WorkBuddy 签到', codearts: '码道签到' };
     jobs.forEach(function (j) {
       var r = el('tr');
-      r.appendChild(el('td', null, label[j.name] || j.name));
+      var c0 = el('td', null, label[j.name] || j.name);
+      c0.style.whiteSpace = 'nowrap';
+      r.appendChild(c0);
       var st = el('td', null, j.missing ? '未运行' : (j.ok ? '成功' : '失败(' + j.exit_code + ')'));
       st.className = j.missing ? 'hint' : (j.ok ? 'ok' : 'bad');
+      st.style.whiteSpace = 'nowrap';
       r.appendChild(st);
-      r.appendChild(el('td', null, (j.finished_at || '-').replace('T', ' ')));
-      r.appendChild(el('td', 'hint', j.summary || ''));
+      var tm = el('td', null, (j.finished_at || '-').replace('T', ' ').slice(5, 16));
+      tm.style.whiteSpace = 'nowrap';
+      r.appendChild(tm);
       tb.appendChild(r);
+
+      var r2 = el('tr');
+      var td2 = el('td');
+      td2.colSpan = 3;
+      td2.className = 'hint';
+      td2.style.cssText = 'font-size:11.5px;line-height:1.5;padding-top:0';
+      td2.textContent = j.summary || '';
       if (j.log_tail && !j.ok) {
-        var tr2 = el('tr');
-        var td2 = el('td');
-        td2.colSpan = 4;
         var pre = el('pre', 'hint', j.log_tail);
-        pre.style.whiteSpace = 'pre-wrap';
-        pre.style.fontSize = '11.5px';
-        pre.style.maxHeight = '120px';
-        pre.style.overflow = 'auto';
+        pre.style.cssText = 'white-space:pre-wrap;font-size:11px;max-height:120px;overflow:auto;margin:6px 0 0';
         td2.appendChild(pre);
-        tr2.appendChild(td2);
-        tb.appendChild(tr2);
       }
+      r2.appendChild(td2);
+      tb.appendChild(r2);
     });
     t.appendChild(tb);
     box.appendChild(t);
