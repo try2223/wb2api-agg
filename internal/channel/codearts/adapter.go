@@ -8,6 +8,7 @@
 package codearts
 
 import (
+	"fmt"
 	"sync"
 	"time"
 	"context"
@@ -126,10 +127,17 @@ func (a *Adapter) Chat(ctx context.Context, accountID, model string, body []byte
 	defer release()
 
 	rc, err := a.client.ChatStreamWithOptions(ctx, req.ChatID, req.Messages, "", cred, acct.UserName, model, opts, false)
-	if isSessionCapErr(err) {
-		// 上游并发会话上限：等一会儿再试一次（客户端不该看到这种内部配额错误）
-		time.Sleep(1200 * time.Millisecond)
+	// 上游按账号限 3 个并发会话（TM.00001041）。会话释放有延迟，单次重试不够，
+	// 这里退避重试 3 次；仍失败就给一句人话，别把内部配额码甩给客户端。
+	for _, wait := range []time.Duration{1500 * time.Millisecond, 3 * time.Second, 5 * time.Second} {
+		if !isSessionCapErr(err) {
+			break
+		}
+		time.Sleep(wait)
 		rc, err = a.client.ChatStreamWithOptions(ctx, req.ChatID, req.Messages, "", cred, acct.UserName, model, opts, false)
+	}
+	if isSessionCapErr(err) {
+		return fmt.Errorf("码道上游并发会话数已达上限（每账号 3 个）：请稍后重试，或在码道网页端关闭多余会话")
 	}
 	if err != nil {
 		return err

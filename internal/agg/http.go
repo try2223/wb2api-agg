@@ -210,10 +210,19 @@ func (m *Mux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var buf bytes.Buffer
-	if err := adapter.Chat(r.Context(), "", target.Model, body, &buf); err != nil && autoRouted && autoMulti {
-		// 自动选路失败 → 静默回退（客户端只看到 WorkBuddy 的结果）
-		restore()
-		m.Next.ServeHTTP(w, r)
+	if err := adapter.Chat(r.Context(), "", target.Model, body, &buf); err != nil {
+		if autoRouted && autoMulti {
+			// 自动选路失败 → 静默回退（客户端只看到 WorkBuddy 的结果）
+			restore()
+			m.Next.ServeHTTP(w, r)
+			return
+		}
+		// 显式指定通道：把上游真实错误回给客户端（之前会吞成 empty_response）
+		ev.Status, ev.OK, ev.Outcome = http.StatusBadGateway, false, "upstream_error"
+		ev.Err = errText(err)
+		ev.DurationMs = time.Since(started).Milliseconds()
+		m.logEvent(ev)
+		writeJSONError(w, http.StatusBadGateway, "upstream_error", "%s", err.Error())
 		return
 	}
 	reply := foldSSE(buf.String())
