@@ -100,6 +100,7 @@ func (a *Adapter) Chat(ctx context.Context, accountID, model string, body []byte
 		SecretAccessKey: acct.SecretAccessKey,
 		SecurityToken:   acct.CloudDragonTok,
 	}
+	model = resolveModel(model)
 	rc, err := a.client.ChatStream(ctx, req.ChatID, req.Messages, "", cred, acct.UserName, model, false)
 	if err != nil {
 		return err
@@ -107,4 +108,23 @@ func (a *Adapter) Chat(ctx context.Context, accountID, model string, body []byte
 	defer rc.Close()
 	// 逐行透传 + 解析 usage（io.Copy 拿不到 token 用量）
 	return copySSEWithUsage(ctx, w, rc, model)
+}
+
+// modelAliases 上游已公告下线/改名的模型 → 现役 id。
+//
+// DeepSeek-V4.1-Flash：模型目录里自带的描述是
+//   【2026/11/30 00:00（北京时间）下线】【限时体验】能力更高, 速度更快
+// 后继者是 DeepSeek-V4.1-Flash-1017（同一上下文窗口 1M / 输出 64K）。
+// 这不是猜测：上游把它写进了 desc 字段，晚于该时刻调用旧 id 必然失败，
+// 所以在这里做确定性改写，避免调用方半夜炸掉。
+var modelAliases = map[string]string{
+	"DeepSeek-V4.1-Flash": "DeepSeek-V4.1-Flash-1017",
+}
+
+// resolveModel 把已下线的旧 id 改写成现役 id（大小写精确匹配，其它原样返回）。
+func resolveModel(model string) string {
+	if v, ok := modelAliases[model]; ok {
+		return v
+	}
+	return model
 }
