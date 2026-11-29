@@ -229,6 +229,7 @@
   function renderSignin(d) {
     var box = document.getElementById('aggSigninBox');
     if (!box) return;
+    box.textContent = ''; // 清掉 "加载中…"，否则会和表格叠在一起
     var jobs = (d && d.jobs) || [];
     if (!jobs.length) { box.textContent = '还没有签到记录'; return; }
     box.className = '';
@@ -406,7 +407,9 @@
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i];
       if (r.dataset.minisFixed === '1') continue;
-      var idEl = r.querySelector('.id');
+      // 上游模型行结构：td.who > div.nm > span.mid = 模型 id；
+      // div.id 是"显示名"，早期版本才是 id。两种都兜住。
+      var idEl = r.querySelector('td.who span.mid') || r.querySelector('.id');
       var text = (idEl ? idEl.textContent : '') || '';
       if (text.indexOf('codearts:') !== 0) continue;
       var spans = r.querySelectorAll('td span');
