@@ -61,9 +61,17 @@ func serveModelsWithPlatforms(w http.ResponseWriter, next http.Handler, r *http.
 	next.ServeHTTP(cw, r)
 	body := cw.body.Bytes()
 
-	if cw.code == http.StatusOK && reg != nil {
-		if merged, ok := mergeModels(body, reg, r.Context()); ok {
-			body = merged
+	if reg != nil {
+		if cw.code == http.StatusOK {
+			if merged, ok := mergeModels(body, reg, r.Context()); ok {
+				body = merged
+			}
+		} else if only, ok := modelsOnlyFromRegistry(reg, r.Context()); ok {
+			// 上游挂了（例如 WorkBuddy 号全被吊销 → 503）时，别把扩展平台的模型
+			// 一起吞掉：客户端至少要能看到 codearts:xxx 才能救急。
+			body = only
+			cw.code = http.StatusOK
+			cw.header.Set("Content-Type", "application/json")
 		}
 	}
 
@@ -141,9 +149,15 @@ func servePanelModelsWithPlatforms(w http.ResponseWriter, next http.Handler, r *
 	next.ServeHTTP(cw, r)
 	body := cw.body.Bytes()
 
-	if cw.code == http.StatusOK && reg != nil {
-		if merged, ok := mergePanelModels(body, reg, r.Context()); ok {
-			body = merged
+	if reg != nil {
+		if cw.code == http.StatusOK {
+			if merged, ok := mergePanelModels(body, reg, r.Context()); ok {
+				body = merged
+			}
+		} else if only, ok := panelModelsOnlyFromRegistry(reg, r.Context()); ok {
+			body = only
+			cw.code = http.StatusOK
+			cw.header.Set("Content-Type", "application/json")
 		}
 	}
 
@@ -225,6 +239,76 @@ func mergePanelModels(body []byte, reg *channel.Registry, ctx context.Context) (
 	out, err := json.Marshal(doc)
 	if err != nil {
 		return body, false
+	}
+	return out, true
+}
+
+// modelsOnlyFromRegistry 上游不可用时，只输出扩展平台的模型（OpenAI /v1/models 形状）。
+func modelsOnlyFromRegistry(reg *channel.Registry, ctx context.Context) ([]byte, bool) {
+	var list []any
+	for _, k := range reg.Kinds() {
+		if k == channel.KindWorkBuddy {
+			continue
+		}
+		for _, m := range cachedModels(ctx, reg, k) {
+			list = append(list, map[string]any{
+				"id":       Qualify(k, m.ID),
+				"object":   "model",
+				"owned_by": string(k),
+			})
+		}
+	}
+	if len(list) == 0 {
+		return nil, false
+	}
+	out, err := json.Marshal(map[string]any{"object": "list", "data": list})
+	if err != nil {
+		return nil, false
+	}
+	return out, true
+}
+
+// panelModelsOnlyFromRegistry 同上，输出面板模型页的形状（字段与上游一致）。
+func panelModelsOnlyFromRegistry(reg *channel.Registry, ctx context.Context) ([]byte, bool) {
+	var list []any
+	for _, k := range reg.Kinds() {
+		if k == channel.KindWorkBuddy {
+			continue
+		}
+		for _, mi := range cachedModels(ctx, reg, k) {
+			name := mi.Name
+			if name == "" {
+				name = mi.ID
+			}
+			desc := mi.Description
+			if desc == "" {
+				desc = "由 " + string(k) + " 平台提供（经聚合网关接入）"
+			}
+			item := map[string]any{
+				"id":                 string(k) + ":" + mi.ID,
+				"name":               name,
+				"realm":              string(k),
+				"platform":           string(k),
+				"supported_efforts":  []any{},
+				"supports_reasoning": true,
+				"credits":            0,
+				"description":        desc,
+			}
+			if mi.ContextWindow > 0 {
+				item["context_length"] = mi.ContextWindow
+			}
+			if mi.MaxTokens > 0 {
+				item["max_output_tokens"] = mi.MaxTokens
+			}
+			list = append(list, item)
+		}
+	}
+	if len(list) == 0 {
+		return nil, false
+	}
+	out, err := json.Marshal(map[string]any{"models": list})
+	if err != nil {
+		return nil, false
 	}
 	return out, true
 }
