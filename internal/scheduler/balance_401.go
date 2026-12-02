@@ -53,14 +53,13 @@ func (s *Scheduler) noteBalanceAuthFailure(a *auth.Auth, uid string, probeErr er
 	// Kind 之外再看一次 code=12153：doJSON 只用 env.Msg 做分类，而上游的 12153 文案
 	// 不总是英文原文（本地化后不含 marker 就会落成 ErrClient，死号便永远不计罚）。
 	if errors.As(rerr, &re) && (re.Kind == upstream.ErrSessionDead || strings.Contains(re.Msg, "12153")) {
-		// refresh token 失效 ≠ 账号不可用：AT 未过期时 chat 仍正常（issue #83，
-		// 与 keepalive 同一判据）。计死会在连续 3 轮后禁用掉一个健康账号。
-		// SessionDeadFails>0 例外：chat 侧已真打过 401 且 refresh 求证死亡，此时
-		// JWT 的 exp 不代表可用（#296 实测被提前 15 天拉黑）。
-		usable := upstream.SessionDeadButUsable(a)
-		if st, ok := s.cfg.Pool.Status(uid); ok && st.SessionDeadFails > 0 {
-			usable = false
-		}
+		// 注意：能走到这里说明**刚才那次 balance 请求就是用 AT 发的、并且 401 了**，
+		// 也就是 AT 已被服务端拒绝。JWT 的 exp 只是签发时的声明，服务端撤销后照样
+		// 401（2026-12-01 实测：exp 还有 20 天，上游直接 session_dead）。
+		//
+		// 所以不再用 SessionDeadButUsable 做「AT 仍有效」的豁免 —— 那会让死号在池子里
+		// 继续装健康，签到/对话静默失败 15 小时才被 chat 401 发现。
+		usable := false
 		if usable {
 			s.cfg.Pool.MarkRenewDead(uid)
 			log.Printf("balance %s: refresh token 已失效但 access token 仍有效，不计 session dead", label)
