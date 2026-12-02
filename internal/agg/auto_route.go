@@ -34,12 +34,20 @@ type platformStat struct {
 	// urgent 表示存在 24 小时内到期的积分（如码道每日签到的 100 分），
 	// 这类额度比月度到期更急，排序时顶到最前。
 	urgent bool
+	// healthy 该平台当前可用（未禁用/未暂停）的账号数。
+	// 2026-12-02 事故：生产两个 WorkBuddy 号全被上游吊销，裸名请求仍被路由到
+	// workbuddy，结果客户端拿到 503 —— 必须按"有没有活号"做门控。
+	healthy int
 }
 
 type statsCache struct {
 	at    time.Time
 	byKnd map[channel.Kind]platformStat
 	names map[string]map[channel.Kind]string
+	// family 与 names 同构，但键去掉了尾部日期后缀（-1017 这类）。
+	// 用途：WorkBuddy 全挂时，裸名 deepseek-v4.1-flash 能落到码道的
+	// DeepSeek-V4.1-Flash-1017 上（同一模型的日期快照），而不是直接 503。
+	family map[string]map[channel.Kind]string
 }
 
 var (
@@ -58,7 +66,8 @@ func (m *Mux) loadStats(ctx context.Context, r *http.Request) *statsCache {
 	}
 	statsMu.Unlock()
 
-	e := &statsCache{at: time.Now(), byKnd: map[channel.Kind]platformStat{}, names: map[string]map[channel.Kind]string{}}
+	e := &statsCache{at: time.Now(), byKnd: map[channel.Kind]platformStat{},
+		names: map[string]map[channel.Kind]string{}, family: map[string]map[channel.Kind]string{}}
 
 	// 1) 上游 /v1/models（经 Next，避免递归）
 	if body := m.captureNext(r, http.MethodGet, "/v1/models"); body != nil {
@@ -77,10 +86,7 @@ func (m *Mux) loadStats(ctx context.Context, r *http.Request) *statsCache {
 				if !matchable || key == "" {
 					continue
 				}
-				if e.names[key] == nil {
-					e.names[key] = map[channel.Kind]string{}
-				}
-				e.names[key][channel.KindWorkBuddy] = id
+				e.putName(key, channel.KindWorkBuddy, id)
 			}
 		}
 	}
@@ -96,10 +102,7 @@ func (m *Mux) loadStats(ctx context.Context, r *http.Request) *statsCache {
 				if !matchable || key == "" {
 					continue
 				}
-				if e.names[key] == nil {
-					e.names[key] = map[channel.Kind]string{}
-				}
-				e.names[key][k] = mi.ID
+				e.putName(key, k, mi.ID)
 			}
 		}
 	}
@@ -114,6 +117,8 @@ func (m *Mux) loadStats(ctx context.Context, r *http.Request) *statsCache {
 				CreditsExpiring float64 `json:"credits_expiring"`
 				EarliestExpiry string  `json:"credits_earliest_expiry"`
 				Platform       string  `json:"platform"`
+				Disabled       bool    `json:"disabled"`
+				Paused         bool    `json:"paused"`
 			} `json:"accounts"`
 		}
 		if json.Unmarshal(body, &doc) == nil {
@@ -128,6 +133,9 @@ func (m *Mux) loadStats(ctx context.Context, r *http.Request) *statsCache {
 				st.kind = k
 				st.remain += a.Credits
 				st.total += a.CreditsTotal
+				if !a.Disabled && !a.Paused {
+					st.healthy++
+				}
 				if a.CreditsExpiring > 0 {
 					st.urgent = true
 				}
@@ -172,6 +180,14 @@ func (m *Mux) autoPick(ctx context.Context, r *http.Request, model string) (chan
 	st := m.loadStats(ctx, r)
 	owners := st.names[key]
 	if len(owners) == 0 {
+		// 精确名没有 → 试同一模型的日期快照家族
+		// （deepseek-v4.1-flash ↔ deepseek-v4.1-flash-1017）。
+		// 场景：WorkBuddy 全挂时，客户端仍写裸名，应该落到码道的 1017 上而不是 503。
+		if fam := st.family[key]; len(fam) > 0 {
+			owners = fam
+		}
+	}
+	if len(owners) == 0 {
 		return "", "", false, false
 	}
 	// 多个平台都列出这个模型时，失败回退才有意义（回退到另一个真能服务的平台）。
@@ -212,6 +228,27 @@ func (m *Mux) autoPick(ctx context.Context, r *http.Request, model string) (chan
 		return cands[i].kind < cands[j].kind // 同分确定性排序，避免路由抖动
 	})
 
+	// 健康门控：平台一个活号都没有时不该被选中。
+	// 2026-12-02：两个 WorkBuddy 号被上游吊销后，裸名请求仍被路由到 workbuddy，
+	// 客户端拿到 503 no_healthy_account —— 而当时码道是好的。
+	anyHealthy := false
+	for _, c := range cands {
+		if ps, ok := st.byKnd[c.kind]; ok && ps.healthy > 0 {
+			anyHealthy = true
+			break
+		}
+	}
+	if anyHealthy {
+		keep := make([]cand, 0, len(cands))
+		for _, c := range cands {
+			if ps, ok := st.byKnd[c.kind]; ok && ps.healthy == 0 {
+				continue
+			}
+			keep = append(keep, c)
+		}
+		cands = keep
+	}
+
 	for _, c := range cands {
 		if c.score < 0 {
 			continue
@@ -221,4 +258,35 @@ func (m *Mux) autoPick(ctx context.Context, r *http.Request, model string) (chan
 		return c.kind, c.model, true, multi
 	}
 	return "", "", false, false
+}
+
+// familyKey 去掉尾部日期快照后缀：deepseek-v4.1-flash-1017 → deepseek-v4.1-flash。
+// 只剥 4 位数字（-1017 / -1203 这类），其它后缀一律不动，避免误合并。
+func familyKey(key string) string {
+	i := strings.LastIndexByte(key, '-')
+	if i <= 0 || len(key)-i-1 != 4 {
+		return key
+	}
+	for _, r := range key[i+1:] {
+		if r < '0' || r > '9' {
+			return key
+		}
+	}
+	return key[:i]
+}
+
+// putName 同时写精确索引与家族索引。
+func (e *statsCache) putName(key string, k channel.Kind, id string) {
+	if e.names[key] == nil {
+		e.names[key] = map[channel.Kind]string{}
+	}
+	e.names[key][k] = id
+	fk := familyKey(key)
+	if fk == key {
+		return
+	}
+	if e.family[fk] == nil {
+		e.family[fk] = map[channel.Kind]string{}
+	}
+	e.family[fk][k] = id
 }
